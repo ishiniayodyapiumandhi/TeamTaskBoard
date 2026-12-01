@@ -14,6 +14,11 @@ public sealed class CommentAccessController(TaskService tasks) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Grant(int id, [FromServices] IServiceProvider services, CancellationToken cancellation)
     {
+        var configuration = services.GetRequiredService<IConfiguration>();
+        if (configuration.GetValue("Firestore:Disabled", true) ||
+            configuration.GetValue<bool>("Collaboration:SharedReadsEnabled"))
+            return Problem(statusCode: 503, title: "Comments are disabled in this environment.");
+
         var uid = User.FindFirst("sub")!.Value;
         if (await tasks.Get(uid, id, cancellation) is null)
             return NotFound();

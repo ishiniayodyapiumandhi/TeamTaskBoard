@@ -12,6 +12,10 @@ public sealed class ProjectsController(ProjectService projects) : ControllerBase
 {
     private string Uid => User.FindFirst("sub")!.Value;
 
+    [HttpGet("progress")]
+    public async Task<ActionResult<IReadOnlyList<ProjectProgressDto>>> Progress(CancellationToken cancellation) =>
+        Ok(await projects.Progress(Uid, cancellation));
+
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ProjectDto>>> List(CancellationToken cancellation) =>
         Ok(await projects.List(Uid, cancellation));

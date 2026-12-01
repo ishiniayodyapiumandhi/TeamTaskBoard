@@ -1,6 +1,10 @@
 import React from 'react'
 
 const icons = {
+  menu: 'M3 5h18v14H3z M9 5v14',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
+  moon: 'M20 15A8 8 0 0 1 9 4a8.5 8.5 0 1 0 11 11z',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1m0-14-1 1M6 18l-1 1',
   board: 'M3 5h18v14H3z M9 5v14 M15 5v14',
   folder: 'M3 7h7l2 2h9v11H3z',
   plus: 'M12 5v14 M5 12h14',
