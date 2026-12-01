@@ -1,6 +1,7 @@
 @baseUrl = https://localhost:7237
 @projectId = 1
 @taskId = 1
+@taskVersion = 1
 
 ### Filtered task page
 GET {{baseUrl}}/api/projects/{{projectId}}/tasks?status=To%20Do&priority=High&search=demo&page=1&pageSize=10
@@ -17,12 +18,12 @@ Content-Type: application/json
 GET {{baseUrl}}/api/tasks/{{taskId}}
 Authorization: Bearer {{$dotenv FIREBASE_ID_TOKEN}}
 
-### Replace task fields and move it
+### Replace task fields and move it (set taskVersion from the preceding GET)
 PUT {{baseUrl}}/api/tasks/{{taskId}}
 Authorization: Bearer {{$dotenv FIREBASE_ID_TOKEN}}
 Content-Type: application/json
 
-{"title":"Demo task","status":"In Progress","priority":"High"}
+{"title":"Demo task","status":"In Progress","priority":"High","version":{{taskVersion}}}
 
 ### Open or renew Firestore comment access
 POST {{baseUrl}}/api/tasks/{{taskId}}/comment-access

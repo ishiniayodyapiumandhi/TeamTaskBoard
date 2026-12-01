@@ -4,6 +4,7 @@ USE team_task_board;
 -- Sample users for local development only.
 -- These Firebase UIDs are placeholders, not real accounts.
 INSERT INTO users (firebase_uid, name, email)
+
 VALUES
 ('demo-user-001', 'Demo Manager', 'manager@example.com'),
 ('demo-user-002', 'Demo Developer', 'developer@example.com');

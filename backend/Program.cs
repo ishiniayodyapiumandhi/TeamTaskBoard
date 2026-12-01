@@ -21,7 +21,12 @@ var frontendOrigin = builder.Configuration["Frontend:Origin"] ?? "http://localho
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.WithOrigins(frontendOrigin).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<WorkspaceService>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<TaskCommunication>();
+if (builder.Configuration.GetValue<bool>("Communication:RemindersEnabled"))
+    builder.Services.AddHostedService<DeadlineReminderWorker>();
+builder.Services.AddScoped<Messaging>();
 builder.Services.AddSingleton(services => FirestoreDb.Create(
     services.GetRequiredService<IConfiguration>()["Firebase:ProjectId"]
     ?? throw new InvalidOperationException("Set Firebase__ProjectId before enabling comments.")));
@@ -61,6 +66,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+if (!app.Configuration.GetValue("Firestore:Disabled", true))
+    throw new InvalidOperationException("Set Firestore__Disabled=true for TeamFlow.");
+await SchemaPrerequisites.Verify(app.Configuration);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 

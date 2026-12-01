@@ -11,6 +11,14 @@ public sealed class TasksController(TaskService tasks) : ControllerBase
 {
     private string Uid => User.FindFirst("sub")!.Value;
 
+    [HttpGet("api/projects/{id:int}/assignment-options")]
+    public async Task<IActionResult> AssignmentOptions(int id, CancellationToken cancellation) =>
+        await tasks.AssignmentOptions(Uid, id, cancellation) is { } options ? Ok(options) : NotFound();
+
+    [HttpGet("api/tasks/mine")]
+    public async Task<IActionResult> Mine(CancellationToken cancellation) =>
+        Ok(await tasks.Mine(Uid, cancellation));
+
     [HttpGet("api/projects/{id:int}/tasks")]
     public async Task<ActionResult<TaskPage>> List(int id, [FromQuery] TaskFilters filters, CancellationToken cancellation)
     {
@@ -44,6 +52,8 @@ public sealed class TasksController(TaskService tasks) : ControllerBase
     private async Task<ActionResult<TaskDto>> Save(int id, bool create, SaveTask request, CancellationToken cancellation)
     {
         var (task, error) = await tasks.Save(Uid, id, create, request, cancellation);
+        if (error == "version-conflict")
+            return Problem(statusCode: 409, title: "The task changed. Reload the board before retrying.");
         if (error is not null)
             return Problem(statusCode: 400, title: error);
         if (task is null)

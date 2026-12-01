@@ -22,11 +22,14 @@ export function createApi(user, base = import.meta.env.VITE_API_URL || 'https://
     if (response.status === 204) return null
     const data = await response.json().catch(() => null)
     if (!response.ok) {
-      const message = response.status >= 500 ? 'The API could not complete the request. Check the backend console.' :
+      const message = data?.type === 'urn:teamflow:communication-unavailable'
+        ? 'Notifications are disabled on the API.'
+        : response.status >= 500 ? 'The API could not complete the request. Check the backend console.' :
         response.status === 401 ? 'The API rejected your session. Sign in again and retry.' :
           Object.values(data?.errors ?? {}).flat().join(' ') || data?.detail || data?.title || 'Request failed.'
       const trace = typeof data?.traceId === 'string' ? ' Reference: ' + data.traceId : ''
-      throw new Error('HTTP ' + response.status + ': ' + message + trace)
+      throw Object.assign(new Error('HTTP ' + response.status + ': ' + message + trace),
+        { status: response.status, problemType: data?.type })
     }
     return data
   }

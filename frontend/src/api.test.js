@@ -1,6 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApi } from './api.js'
+import { taskPayload } from './tasks.js'
+
+test('create task posts validated fields to the selected project route', async context => {
+  const body = taskPayload({ title: '  New task  ', description: 'Details', status: 'In Progress',
+    priority: 'High', dueDate: '2027-01-10', assigneeId: '9' }, null, '2027-01-01')
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.pathname, '/api/projects/42/tasks')
+    assert.equal(options.method, 'POST')
+    assert.match(options.headers.Authorization, /^Bearer /)
+    assert.deepEqual(JSON.parse(options.body), { title: 'New task', description: 'Details',
+      status: 'In Progress', priority: 'High', dueDate: '2027-01-10', assigneeId: 9 })
+    return Response.json({ id: 88, projectId: 42, status: 'In Progress' }, { status: 201 })
+  })
+  const result = await createApi({ getIdToken: async () => 'test-token' }, 'https://localhost:7237')(
+    '/api/projects/42/tasks', { method: 'POST', body })
+  assert.equal(result.projectId, 42)
+  assert.equal(result.status, 'In Progress')
+})
 
 const base = 'https://localhost:7237'
 const user = { getIdToken: async () => 'test-token' }

@@ -55,10 +55,13 @@ try {
     if ($first.totalCount -ne 1 -or $first.items[0].id -ne $task.id -or $second.items.Count -ne 0) {
         throw 'Task filtering or pagination returned unexpected results.'
     }
+    $null = Assert-Request PUT $taskPath 400 $owner $body
+    $body.version = $task.version
     $body.status = 'Done'
     $body.description = 'Edited during smoke test'
     $updated = Assert-Request PUT $taskPath 200 $owner $body
     if ($updated.status -ne 'Done') { throw 'Task status did not change.' }
+    $null = Assert-Request PUT $taskPath 409 $owner $body
     $stored = Assert-Request GET $taskPath 200 $owner
     if ($stored.description -ne $body.description -or $stored.status -ne 'Done') {
         throw 'Task edits did not persist.'

@@ -2,13 +2,15 @@
 
 **Collaborative Project Management Platform** · Evolving from the Team Task Board internship assignment.
 
-Sign in to organize projects, move tasks through **To Do**, **In Progress**, and **Done**, discuss work in realtime, and review overdue work by assignee. Phase 0 changes the branding and engineering foundation only: projects and comments still belong to their existing owners, and shared workspaces are not enabled.
+Use the sidebar to switch between **Personal Projects** and a workspace. Workspace Projects, Calendar, Reports, Members, and Settings follow the workspace URL. My Tasks and notifications remain account-wide. Messaging is deferred: the API is disabled and migration 0006 is not required; existing messaging data and migration history are preserved.
+
+Sign in to organize projects, move tasks through **To Do**, **In Progress**, and **Done**, review overdue work, and discuss tasks when MySQL comments are configured. Workspace invitations and shared access are opt-in.
 
 [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Database migrations and recovery](docs/database-migrations.md)
 
 - **Frontend:** React, Vite, React Router, and responsive CSS. The board supports title search, priority filters, and pagination by status.
 - **Backend:** ASP.NET Core 10 Web API with controllers, services, DTOs, and EF Core.
-- **Data and identity:** MySQL 8.0 stores users, projects, and tasks. Firebase Authentication handles sign-in, and Cloud Firestore streams task comments.
+- **Data and identity:** MySQL 8.0 stores users, projects, and tasks. Firebase Authentication handles sign-in. Current TeamFlow discussions use optional MySQL comments; the original Firestore implementation is preserved for the assignment baseline.
 
 ## Run locally
 
@@ -16,38 +18,28 @@ Sign in to organize projects, move tasks through **To Do**, **In Progress**, and
 
 ### 1. Prepare MySQL
 
-If `team_task_board` is already initialized, leave it unchanged. For a fresh local setup, create it and run [schema.sql](database/schema.sql) using a MySQL administrator or another account authorized to create tables. For example, in the MySQL client:
-
-```sql
-CREATE DATABASE IF NOT EXISTS team_task_board;
-SOURCE database/schema.sql;
-```
-
-Optionally run [seed.sql](database/seed.sql) once for sample rows. The seeded Firebase UIDs are placeholders, so those projects do not appear under real Firebase accounts. Create a project after signing up to try the board. Use a dedicated, non-admin MySQL account with access to the application database for the API. The API does not create, migrate, or seed tables at startup.
+For a new database, follow [Current TeamFlow database setup](#current-teamflow-database-setup). For an existing database, review the [migration procedures](docs/database-migrations.md). Do not point this branch at the original `team_task_board` schema; use the preserved baseline version for that database. The API does not create, migrate, or seed tables at startup.
 
 ### 2. Configure Firebase
 
 1. In Firebase Console, enable **Authentication → Email/Password**, add `localhost` to the authorized domains if needed, and register a Web App.
-2. Create the default Cloud Firestore database and publish [firestore.rules](firestore.rules) under **Firestore Database → Rules**. Use a dedicated Firebase project: these rules deny access outside the supported comment operations.
-3. Give the backend a Google Cloud identity authorized for Firestore reads and writes in the same project. Use Application Default Credentials via `gcloud auth application-default login` with an authorized account, or point `GOOGLE_APPLICATION_CREDENTIALS` to a service-account JSON stored outside the repository. Never use that JSON in the frontend.
+2. Keep Firestore disabled for TeamFlow. No Google service-account key is required for Firebase email/password sign-in.
 
 ### 3. Start the API
 
 ```powershell
-$env:Firebase__ProjectId = 'your-firebase-project-id'
-$env:ConnectionStrings__TaskBoard = Read-Host 'MySQL connection string' -MaskInput
 dotnet dev-certs https --trust
-dotnet run --project backend --launch-profile https
+.\backend\Start-TeamFlowDev.ps1 -FirebaseProjectId 'your-firebase-project-id'
 ```
 
-The API listens at `https://localhost:7237`. The connection string should target `Database=team_task_board`. A protected API URL opened directly in the browser returns `401` because the browser address bar does not send a Firebase token.
+The API listens at `https://localhost:7237`. The launcher defaults to `teamflow_dev` and accepts an alternate local database and dedicated account. Comment grants are disabled in this environment. A protected API URL opened directly in the browser returns `401` because the browser address bar does not send a Firebase token.
 
 | Backend variable | Purpose |
 | --- | --- |
 | `ConnectionStrings__TaskBoard` | MySQL connection string; set privately in the API process environment. |
-| `Firebase__ProjectId` | Firebase project used to validate tokens and access Firestore. |
+| `Firebase__ProjectId` | Firebase project used to validate ID tokens. |
 | `Frontend__Origin` | Allowed browser origin; defaults to `http://localhost:5173`. |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Optional absolute path to server credentials when not using another ADC source. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Legacy assignment only. Leave unset for TeamFlow. |
 
 [backend/.env.example](backend/.env.example) lists the settings. ASP.NET Core does not automatically load dotenv files.
 
@@ -68,6 +60,8 @@ npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173), sign up, and create your first project. Restart Vite after changing environment values.
+
+Open **Workspaces** in the top bar. Create a workspace, check that **Members** lists you as **Owner**, create a project, and edit the name under **Settings**. The original **Projects** page remains available. From a second Firebase account, the first account’s workspace URL and its members/projects endpoints should return `404`.
 
 ## API reference
 
@@ -125,3 +119,58 @@ To repeat live checks:
 ## AI usage disclosure
 
 OpenAI Codex assisted with interpreting the assignment, implementing and reviewing the application and Firestore rules, and drafting tests and documentation. Offline and live verification are recorded separately above.
+
+### Notification bell and deadline reminders
+
+The inbox uses MySQL task communication from migration 0005. Set
+`Communication__Enabled=true` and `VITE_COMMUNICATION_ENABLED=true` for
+your TeamFlow database with `Firestore__Disabled=true`. For deadline reminders, apply
+`database/migrations/0007_deadline_reminders.sql` once to the intended application database, then set
+`Communication__RemindersEnabled=true`. The running API scans once per minute.
+`Communication__ReminderHours` defaults to 24. Date-only deadlines expire at the
+end of their UTC day. A unique key prevents duplicate alerts for the same task,
+recipient, due date and reminder type. Completed and inaccessible tasks are excluded.
+
+Display names are saved to Firebase Authentication. Light, Dark and System
+preferences are scoped to the signed-in user in the current browser.
+
+### Current TeamFlow database setup
+
+TeamFlow uses one MySQL application schema chosen through
+`ConnectionStrings__TaskBoard`. The original assignment database is historical.
+The local launcher defaults to `teamflow_dev` and accepts `-Database` and
+`-DatabaseUser` for another local setup. It prompts for the password.
+
+Generate a fresh-install SQL file without contacting MySQL:
+
+```powershell
+Set-Location D:\TeamTaskBoard
+.\database\New-TeamFlowInstallSql.ps1 -Database teamflow_local |
+    Set-Content -Encoding ascii .\teamflow-local.install.sql
+```
+
+Review the SQL and run it in MySQL Workbench only against a **new** application
+database on the intended server. Keep Workbench configured to stop on error.
+The generated file creates its target and then applies the baseline plus
+0001–0005 and 0007. It includes neither seed data nor deferred messaging (0006).
+The generated SQL file is disposable. Keep it outside version control.
+
+For existing databases, apply only approved missing migrations after verifying
+the current schema and backing it up. Base startup requires 0001 and 0003.
+Invitations require 0002, MySQL discussions require 0004, communication requires
+0005, and deadline reminders require 0005 and 0007. Keep Firestore disabled,
+Messaging deferred and shared access off until its role matrix passes. The API
+performs read-only schema preflight at startup and reports missing essentials by
+migration name. See [database migration procedures](docs/database-migrations.md).
+
+Personal task assignments are owner-only. Workspace assignments require an
+active Owner, Admin or Member of that workspace, even with shared reads off.
+An unchanged historical assignee can remain on the record. Reassignment must
+use the eligible picker or leave the task unassigned. Every task PUT requires
+the most recently read version. A legacy NULL version is represented as 0.
+Missing versions return 400 and stale versions return 409. Reload the board task
+or select the refreshed calendar result before retrying.
+
+The notification bell retries failures with exponential backoff capped at the
+normal polling interval. Requests are serialized, inbox mutations request a
+refresh and sign-out or unmount aborts the subscription.

@@ -4,7 +4,7 @@
 
 The existing schema is the baseline, identified by `v1.0-teamtaskboard` and [database/schema.sql](../database/schema.sql). That SQL is a fresh-install reference, not an upgrade script. Phase 0 does not add a migration ledger, change tables, or connect to MySQL.
 
-Starting in Phase 1, keep immutable, ordered SQL files under `database/migrations/`, beginning with `0001_<change>.sql`. Keep each migration's expected starting schema, validation queries, lock impact, compatibility requirements, and recovery plan in its PR. Use one migration mechanism: reviewed SQL through a separate operator identity, not EF startup migrations alongside SQL. Establish a version/checksum ledger with the first approved migration. Record the baseline for existing instances only after comparing their live schema with the baseline, and record each later version only after successful postchecks. Never edit an applied script; add a corrective migration.
+Starting in Phase 1, keep immutable, ordered SQL files under `database/migrations/`, beginning with `0001_<change>.sql`. Keep each migration's expected starting schema, validation queries, lock impact, compatibility requirements, and recovery plan in its PR. Use one migration mechanism: reviewed SQL through a separate operator identity, not EF startup migrations alongside SQL. Keep a deployment record with a SHA-256 checksum for each approved migration. Record the baseline for existing instances only after comparing their live schema with the baseline, and record each later version only after successful postchecks. Never edit an applied script; add a corrective migration.
 
 ### Release procedure
 
@@ -50,3 +50,76 @@ Use a disposable MySQL instance and an account with privileges only on a new scr
 4. Compare table definitions and row counts for `users`, `projects`, and `tasks` with the source for the same backup window. Verify project owners, task relationships, nullable dates, and a representative overdue report in isolation. Record the outcome and elapsed time. A matching checksum does not prove a usable restore.
 
 **Verification status:** These are operator procedures. No database backup, restore, or migration was performed in Phase 0.
+
+## Workspace MVP local setup
+
+For the collaboration build, apply approved migrations `0002_workspace_invitations.sql` (if not already applied) and `0003_task_versions.sql` in order to `teamflow_dev` before running the API. Migration 0003 adds a nullable concurrency column without backfilling existing rows. The old standalone MySQL test schema also needs the matching task version column before running its opt-in checks; do not run dev-targeted SQL against the application database.
+
+Run this only after approving creation of a fresh local `teamflow_dev`. The three commands use the MySQL password prompt. Stop on any error. Do not run seed SQL or point the API at the original database.
+
+```powershell
+$admin = Read-Host 'Local MySQL administrator username'
+$baseline = Get-Content database/schema.sql -Raw
+if ([regex]::Matches($baseline, '(?im)^\s*USE\s+team_task_board\s*;').Count -ne 1) {
+    throw 'Unexpected baseline schema'
+}
+$baseline = $baseline -replace '(?im)^\s*USE\s+team_task_board\s*;', 'USE teamflow_dev;'
+$migration = Get-Content database/migrations/0001_workspaces.sql -Raw
+mysql.exe --no-defaults --host=localhost --user=$admin --password --execute='CREATE DATABASE teamflow_dev;'
+if ($LASTEXITCODE) { throw 'Database creation failed; do not continue.' }
+mysql.exe --no-defaults --host=localhost --user=$admin --password "--execute=$baseline"
+if ($LASTEXITCODE) { throw 'Baseline installation failed; do not continue.' }
+mysql.exe --no-defaults --host=localhost --user=$admin --password "--execute=$migration"
+if ($LASTEXITCODE) { throw 'Migration failed; inspect only the dev database before retrying.' }
+```
+
+Using the local administrator, provision a dedicated account with SELECT, INSERT, UPDATE, and DELETE only on `teamflow_dev.*`. Use its connection string at the masked prompt, set `Firestore__Disabled=true`, and use a Firebase test project for sign-in. No existing projects are copied or reassigned. The migration is a one-time schema step for the dev database; do not rerun it after partial application without inspecting the actual schema.
+
+### Configurable fresh installs and application startup
+
+Use `New-TeamFlowInstallSql.ps1 -Database <new_database>` to generate a
+single reviewable SQL document from the baseline and migrations 0001–0005 and
+0007. It emits one CREATE DATABASE and one USE statement and does not connect to
+MySQL. Use a fresh database name. Run reviewed SQL without "continue on error".
+MySQL DDL can auto-commit. If a fresh install fails mid-script, inspect the
+partial schema before retrying. The original assignment schema and historical
+migration files retain their original target directives.
+
+For an existing database with a custom name, create a reviewed local copy of
+each approved missing migration and replace its single USE directive with the
+intended database. Check the active schema before execution. Record the applied
+migration number, SHA-256 checksum, target, time and operator in your deployment record after
+verifying the resulting schema. Earlier installations may have no record, so
+inspect the actual tables, columns and indexes before applying any numbered SQL.
+The startup preflight verifies required schema elements and never applies DDL.
+0006 is deferred and is not a prerequisite for 0007.
+
+### Isolated MySQL regression checks
+
+Use only `team_task_board_test`. If it does not already exist, create the isolated
+schema and scoped test account using `Initialize-TestDatabase.ps1 -AdminUser <admin>`
+after approving database creation. The account requires SELECT, INSERT and UPDATE
+on the test schema. If an older test schema exists, verify 0001 and 0003 are present
+before running. Never point these checks at either application database.
+
+In PowerShell, enter the dedicated test password through a masked prompt:
+
+```powershell
+$testPassword = Read-Host 'MySQL test account password' -AsSecureString
+$testConnection = New-Object System.Data.Common.DbConnectionStringBuilder
+try {
+    $testConnection['Server'] = 'localhost'
+    $testConnection['Database'] = 'team_task_board_test'
+    $testConnection['User ID'] = 'team_task_board_test_runner'
+    $testConnection['Password'] = [System.Net.NetworkCredential]::new('', $testPassword).Password
+    $env:TaskBoardTest__ConnectionString = $testConnection.ConnectionString
+    dotnet run --project tests/BackendChecks -c Release -- --mysql
+    if ($LASTEXITCODE) { throw 'MySQL checks failed.' }
+} finally {
+    Remove-Item Env:TaskBoardTest__ConnectionString -ErrorAction SilentlyContinue
+    $testConnection.Clear()
+    $testPassword.Dispose()
+}
+```
+
+The checks use temporary fixture rows inside a transaction and roll it back.
